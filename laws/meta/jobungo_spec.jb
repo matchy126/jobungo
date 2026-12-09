@@ -1,628 +1,188 @@
-/**
- * 条文語 (Jobungo) v1.0 コアパーサー＆3値論理評価エンジン
- * Browser (window.JobungoEngine) / Node.js (module.exports) 両対応
- */
-(function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.JobungoEngine = factory();
-  }
-}(typeof self !== 'undefined' ? self : this, function () {
-  'use strict';
+# @law_id: JOBUNGO-META-1.0
+# @law_name: 条文語 1.0 自己定義メタ仕様
+# @version: 1.0.0
+# @articles: 第1条(三値論理), 第2条(比較演算), 第3条(決まりと例外), 第4条(循環参照と確定性), 第5条(問い検証)
 
-  const UNKNOWN = '人の判断';
+# ==========================================
+# 第1章：条文語の基本語彙（種類定義）
+# ==========================================
+種類 三値 = 真 | 偽 | 人の判断
+種類 法効果 = 義務 | 禁止 | 権能 | 効力 | なし
+種類 評価判定 = 成立 | 不成立 | 未確定
+種類 比較演算子 = 以上 | 以下 | 大なり | 小なり | 等価 | 不等
 
-  function normalizeText(src) {
-    return src
-      .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
-      .replace(/．/g, '.')
-      .replace(/（/g, '(').replace(/）/g, ')')
-      .replace(/｛/g, '{').replace(/｝/g, '}')
-      .replace(/：/g, ':').replace(/，/g, ',')
-      .replace(/＋/g, '+').replace(/－/g, '-').replace(/−/g, '-')
-      .replace(/＊/g, '×').replace(/\*/g, '×')
-      .replace(/／/g, '÷').replace(/\//g, '÷')
-      .replace(/＞＝|>=/g, '≧')
-      .replace(/＜＝|<=/g, '≦')
-      .replace(/！＝|!=/g, '≠')
-      .replace(/＝＝|==/g, '=')
-      .replace(/(?<!=)>/g, '＞').replace(/</g, '＜');
-  }
+# ==========================================
+# 第2章：言語構成要素の構造定義
+# ==========================================
+構造 決まり定義 {
+  名称: 文字列,
+  本体が成立: 三値,
+  例外が成立: 三値,
+  効果種別: 法効果,
+  循環している: 真偽
+}
 
-  function logicAnd(a, b) {
-    if (a === false || b === false) return false;
-    if (a === UNKNOWN || b === UNKNOWN) return UNKNOWN;
-    if (a === true && b === true) return true;
-    throw new Error(`論理積(かつ)に真偽値以外が渡されました: ${a}, ${b}`);
-  }
+構造 問い検証 {
+  対象決まり: 決まり定義,
+  期待判定: 評価判定
+}
 
-  function logicOr(a, b) {
-    if (a === true || b === true) return true;
-    if (a === UNKNOWN || b === UNKNOWN) return UNKNOWN;
-    if (a === false && b === false) return false;
-    throw new Error(`論理和(または)に真偽値以外が渡されました: ${a}, ${b}`);
-  }
+# ==========================================
+# 第3章：3値論理の真理値表（第1条）
+# ==========================================
+決まり 三値論理_かつ(a: 三値, b: 三値) とは、
+  場合:
+    a = 偽 のとき
+      偽
+    b = 偽 のとき
+      偽
+    a = 人の判断 のとき
+      人の判断
+    b = 人の判断 のとき
+      人の判断
+    その他
+      真
 
-  function logicNot(a) {
-    if (a === UNKNOWN) return UNKNOWN;
-    if (typeof a === 'boolean') return !a;
-    throw new Error(`否定に真偽値以外が渡されました: ${a}`);
-  }
+決まり 三値論理_または(a: 三値, b: 三値) とは、
+  場合:
+    a = 真 のとき
+      真
+    b = 真 のとき
+      真
+    a = 人の判断 のとき
+      人の判断
+    b = 人の判断 のとき
+      人の判断
+    その他
+      偽
 
-  function preprocessStatements(code) {
-    const rawLines = code.split(/\r?\n/);
-    const logicalLines = [];
-    let braceDepth = 0;
+決まり 三値論理_否定(a: 三値) とは、
+  場合:
+    a = 真 のとき
+      偽
+    a = 偽 のとき
+      真
+    その他
+      人の判断
 
-    for (let i = 0; i < rawLines.length; i++) {
-      let line = rawLines[i];
-      let inStr = false;
-      let clean = '';
-      for (let j = 0; j < line.length; j++) {
-        const ch = line[j];
-        if (ch === '"') inStr = !inStr;
-        if (!inStr && (ch === '#' || ch === '※')) break;
-        clean += ch;
-      }
-      if (!clean.trim()) continue;
+# ==========================================
+# 第4章：比較演算の伝播規則（第2条）
+# ==========================================
+決まり 比較結果の三値(左辺が人の判断: 真偽, 右辺が人の判断: 真偽, 値の比較が真: 真偽) とは、
+  場合:
+    左辺が人の判断 または 右辺が人の判断 のとき
+      人の判断
+    値の比較が真 のとき
+      真
+    その他
+      偽
 
-      const trimmed = clean.trim();
-      const isIndented = /^[ \t　]+/.test(clean);
+# ==========================================
+# 第5章：「決まり」と「ただし」例外の評価規則（第3条・第4条）
+# ==========================================
+決まり 決まりの実効真偽(d: 決まり定義) とは、
+  場合:
+    d.例外が成立 = 真 のとき
+      偽
+    三値論理_かつ(d.本体が成立, 三値論理_否定(d.例外が成立)) = 人の判断 のとき
+      人の判断
+    その他
+      d.本体が成立
 
-      if (logicalLines.length > 0 && (isIndented || braceDepth > 0)) {
-        logicalLines[logicalLines.length - 1].text += '\n' + trimmed;
-      } else {
-        logicalLines.push({ lineNo: i + 1, text: trimmed });
-      }
+決まり 実効評価判定(d: 決まり定義) とは、
+  場合:
+    決まりの実効真偽(d) = 真 のとき
+      成立
+    決まりの実効真偽(d) = 偽 のとき
+      不成立
+    その他
+      未確定
 
-      for (const ch of trimmed) {
-        if (ch === '{') braceDepth++;
-        if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
-      }
-    }
-    return logicalLines;
-  }
+決まり 機械的に確定している(d: 決まり定義) とは、
+  否定 d.循環している かつ
+  (決まりの実効真偽(d) = 真 または 決まりの実効真偽(d) = 偽)
 
-  function splitTopLevel(str, delimiter) {
-    const parts = [];
-    let depthParen = 0, depthBrace = 0, inStr = false;
-    let buf = '';
-    for (let i = 0; i < str.length; i++) {
-      const ch = str[i];
-      if (ch === '"') inStr = !inStr;
-      if (!inStr) {
-        if (ch === '(') depthParen++;
-        else if (ch === ')') depthParen--;
-        else if (ch === '{') depthBrace++;
-        else if (ch === '}') depthBrace--;
-      }
-      if (!inStr && depthParen === 0 && depthBrace === 0 && str.slice(i, i + delimiter.length) === delimiter) {
-        parts.push(buf.trim());
-        buf = '';
-        i += delimiter.length - 1;
-      } else {
-        buf += ch;
-      }
-    }
-    if (buf.trim()) parts.push(buf.trim());
-    return parts;
-  }
+決まり 人の判断を要する(d: 決まり定義) とは、
+  否定 d.循環している かつ 決まりの実効真偽(d) = 人の判断
 
-  function splitByKeyword(str, keyword) {
-    const parts = [];
-    let depthParen = 0, depthBrace = 0, inStr = false;
-    let buf = '';
-    const tokens = str.split(/(\s+)/);
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i];
-      for (const ch of tok) {
-        if (ch === '"') inStr = !inStr;
-        if (!inStr) {
-          if (ch === '(') depthParen++;
-          else if (ch === ')') depthParen--;
-          else if (ch === '{') depthBrace++;
-          else if (ch === '}') depthBrace--;
-        }
-      }
-      if (!inStr && depthParen === 0 && depthBrace === 0 && tok === keyword) {
-        parts.push(buf.trim());
-        buf = '';
-      } else {
-        buf += tok;
-      }
-    }
-    parts.push(buf.trim());
-    return parts;
-  }
+決まり 法的効果が発生する(d: 決まり定義) とは、
+  否定 d.循環している かつ
+  決まりの実効真偽(d) = 真 かつ
+  d.効果種別 ≠ なし
+  効果 効力
 
-  class Interpreter {
-    constructor() {
-      this.types = {};
-      this.enumValues = {};
-      this.structs = {};
-      this.vars = {};
-      this.rules = {};
-      this.queries = [];
-      this.cache = new Map();
-      this.callStack = new Set();
-    }
+# ==========================================
+# 第6章：「問い」のアサーション検証規則（第5条）
+# ==========================================
+決まり 問い検証が合格する(q: 問い検証) とは、
+  否定 q.対象決まり.循環している かつ
+  実効評価判定(q.対象決まり) = q.期待判定
+  効果 効力
 
-    parseProgram(code) {
-      const stmts = preprocessStatements(code);
-      for (const stmt of stmts) {
-        this.parseStatement(stmt.text, stmt.lineNo);
-      }
-    }
+# ==========================================
+# 第7章：自己定義モデルによる自己検証テスト
+# ==========================================
 
-    parseStatement(raw, lineNo) {
-      const text = normalizeText(raw).trim();
+# 1. 真理値表の網羅テスト
+問い 三値論理_かつ(真, 真) = 真 => 成立
+問い 三値論理_かつ(真, 偽) = 偽 => 成立
+問い 三値論理_かつ(偽, 人の判断) = 偽 => 成立
+問い 三値論理_かつ(真, 人の判断) = 人の判断 => 成立
 
-      if (text.startsWith('種類 ')) {
-        const m = text.match(/^種類\s+([^\s=]+)\s*=\s*(.+)$/);
-        if (!m) throw new Error(`[行 ${lineNo}] 種類宣言の構文が不正です: ${text}`);
-        const name = m[1];
-        const vals = m[2].split('|').map(s => s.trim()).filter(Boolean);
-        this.types[name] = new Set(vals);
-        for (const v of vals) this.enumValues[v] = name;
-        return;
-      }
+問い 三値論理_または(真, 人の判断) = 真 => 成立
+問い 三値論理_または(偽, 人の判断) = 人の判断 => 成立
+問い 三値論理_または(偽, 偽) = 偽 => 成立
 
-      if (text.startsWith('構造 ')) {
-        const m = text.match(/^構造\s+([^\s{]+)\s*\{([\s\S]*)\}$/);
-        if (!m) throw new Error(`[行 ${lineNo}] 構造体宣言の構文が不正です: ${text}`);
-        const name = m[1];
-        const fields = {};
-        const entries = splitTopLevel(m[2], ',');
-        for (const e of entries) {
-          const kv = e.split(':').map(s => s.trim());
-          if (kv.length === 2) fields[kv[0]] = kv[1];
-        }
-        this.structs[name] = fields;
-        return;
-      }
+問い 三値論理_否定(真) = 偽 => 成立
+問い 三値論理_否定(偽) = 真 => 成立
+問い 三値論理_否定(人の判断) = 人の判断 => 成立
 
-      if (text.startsWith('決まり ')) {
-        const headerMatch = text.match(/^決まり\s+([^\s(]+)(?:\(([^)]*)\))?\s*とは[、,]?\s*([\s\S]+)$/);
-        if (!headerMatch) throw new Error(`[行 ${lineNo}] 決まり文の構文が不正です: ${text}`);
-        const name = headerMatch[1];
-        const paramsRaw = headerMatch[2] || '';
-        let rest = headerMatch[3].trim();
+# 2. 例外（ただし）と法的効果のテスト
+決まり定義 事例_一時停止義務 = {
+  名称: "横断歩道手前で一時停止しなければならない",
+  本体が成立: 真,
+  例外が成立: 偽,
+  効果種別: 義務,
+  循環している: 偽
+}
 
-        const params = [];
-        if (paramsRaw.trim()) {
-          for (const p of splitTopLevel(paramsRaw, ',')) {
-            if (p.includes(':')) {
-              const [pName, pType] = p.split(':').map(s => s.trim());
-              params.push({ name: pName, type: pType });
-            } else {
-              params.push({ name: p.trim(), type: null });
-            }
-          }
-        }
+決まり定義 事例_歩行者不在例外 = {
+  名称: "横断歩道手前で一時停止しなければならない",
+  本体が成立: 真,
+  例外が成立: 真,
+  効果種別: 義務,
+  循環している: 偽
+}
 
-        let effect = null;
-        const effIdx = rest.lastIndexOf('\n効果 ');
-        if (effIdx !== -1) {
-          effect = rest.slice(effIdx + 4).trim();
-          rest = rest.slice(0, effIdx).trim();
-        } else {
-          const inlineEff = rest.match(/\s+効果\s+([^\s]+)$/);
-          if (inlineEff) {
-            effect = inlineEff[1];
-            rest = rest.slice(0, inlineEff.index).trim();
-          }
-        }
+決まり定義 事例_飲酒判断待ち = {
+  名称: "運転してよい_飲酒関係",
+  本体が成立: 人の判断,
+  例外が成立: 偽,
+  効果種別: 禁止,
+  循環している: 偽
+}
 
-        let exception = null;
-        const excIdx = rest.indexOf('\nただし ');
-        if (excIdx !== -1) {
-          exception = rest.slice(excIdx + 5).trim();
-          rest = rest.slice(0, excIdx).trim();
-        } else {
-          const inlineExc = rest.match(/\s+ただし\s+(.+)$/);
-          if (inlineExc) {
-            exception = inlineExc[1].trim();
-            rest = rest.slice(0, inlineExc.index).trim();
-          }
-        }
+決まり定義 事例_循環エラー = {
+  名称: "不正な自己再帰規則",
+  本体が成立: 真,
+  例外が成立: 偽,
+  効果種別: なし,
+  循環している: 真
+}
 
-        this.rules[name] = { name, params, body: rest, exception, effect, lineNo };
-        return;
-      }
+問い 機械的に確定している(事例_一時停止義務) => 成立
+問い 法的効果が発生する(事例_一時停止義務) => 成立
 
-      if (text.startsWith('問い ')) {
-        let exprText = text.slice(3).trim();
-        let expected = null;
-        const arrowIdx = exprText.lastIndexOf('=>');
-        if (arrowIdx !== -1) {
-          expected = exprText.slice(arrowIdx + 2).trim();
-          exprText = exprText.slice(0, arrowIdx).trim();
-        }
-        this.queries.push({ lineNo, exprText, expected });
-        return;
-      }
+問い 実効評価判定(事例_歩行者不在例外) = 不成立 => 成立
+問い 法的効果が発生する(事例_歩行者不在例外) => 不成立
 
-      const declMatch = text.match(/^(数|真偽|文字列|日時|期間|[^\s=(]+)\s+([^\s=(]+)(?:\(([^)]+)\))?(?:\s*=\s*([\s\S]+))?$/);
-      if (declMatch && (['数', '真偽', '文字列', '日時', '期間'].includes(declMatch[1]) || this.structs[declMatch[1]])) {
-        const typeName = declMatch[1];
-        const varName = declMatch[2];
-        const indexType = declMatch[3] || null;
-        const initExpr = declMatch[4] || null;
+問い 人の判断を要する(事例_飲酒判断待ち) => 成立
+問い 機械的に確定している(事例_飲酒判断待ち) => 不成立
 
-        if (indexType) {
-          this.vars[varName] = {};
-        } else if (initExpr !== null) {
-          if (this.structs[typeName] && initExpr.trim().startsWith('{')) {
-            this.vars[varName] = this.evalStructLiteral(initExpr.trim(), {});
-          } else {
-            this.vars[varName] = this.evalExpr(initExpr.trim(), {});
-          }
-        } else {
-          this.vars[varName] = undefined;
-        }
-        return;
-      }
+問い 機械的に確定している(事例_循環エラー) => 不成立
 
-      const assignMatch = text.match(/^([^\s=(]+)(?:\(([^)]+)\))?\s*=\s*([\s\S]+)$/);
-      if (assignMatch) {
-        const varName = assignMatch[1];
-        const idxVal = assignMatch[2] || null;
-        const rhs = assignMatch[3].trim();
-        if (!(varName in this.vars)) {
-          throw new Error(`[行 ${lineNo}] 宣言されていない変数への代入です: ${varName}`);
-        }
-        const val = rhs.startsWith('{') ? this.evalStructLiteral(rhs, {}) : this.evalExpr(rhs, {});
-        if (idxVal) {
-          this.vars[varName][idxVal.trim()] = val;
-        } else {
-          this.vars[varName] = val;
-        }
-        return;
-      }
-
-      throw new Error(`[行 ${lineNo}] 解釈できない構文です: ${text}`);
-    }
-
-    evalStructLiteral(lit, env) {
-      const inner = lit.slice(1, -1).trim();
-      const obj = {};
-      if (!inner) return obj;
-      const pairs = splitTopLevel(inner, ',');
-      for (const p of pairs) {
-        const colonIdx = p.indexOf(':');
-        if (colonIdx === -1) continue;
-        const k = p.slice(0, colonIdx).trim();
-        const vExpr = p.slice(colonIdx + 1).trim();
-        if (vExpr.startsWith('{') && vExpr.endsWith('}')) {
-          obj[k] = this.evalSetOrStructLiteral(vExpr, env);
-        } else {
-          obj[k] = this.evalExpr(vExpr, env);
-        }
-      }
-      return obj;
-    }
-
-    evalSetOrStructLiteral(lit, env) {
-      const inner = lit.slice(1, -1).trim();
-      if (!inner) return new Set();
-      const parts = splitTopLevel(inner, ',');
-      if (parts[0].includes(':')) {
-        return this.evalStructLiteral(lit, env);
-      }
-      const s = new Set();
-      for (const item of parts) {
-        s.add(this.evalExpr(item, env));
-      }
-      return s;
-    }
-
-    evalExpr(expr, env) {
-      const e = expr.trim();
-
-      if (e.startsWith('場合:')) {
-        return this.evalCaseExpr(e.slice(3).trim(), env);
-      }
-
-      const orParts = splitByKeyword(e, 'または');
-      if (orParts.length > 1) {
-        let acc = this.evalExpr(orParts[0], env);
-        for (let i = 1; i < orParts.length; i++) {
-          if (acc === true) return true;
-          acc = logicOr(acc, this.evalExpr(orParts[i], env));
-        }
-        return acc;
-      }
-
-      const andParts = splitByKeyword(e, 'かつ');
-      if (andParts.length > 1) {
-        let acc = this.evalExpr(andParts[0], env);
-        for (let i = 1; i < andParts.length; i++) {
-          if (acc === false) return false;
-          acc = logicAnd(acc, this.evalExpr(andParts[i], env));
-        }
-        return acc;
-      }
-
-      if (e.startsWith('否定 ')) {
-        return logicNot(this.evalExpr(e.slice(3).trim(), env));
-      }
-
-      const inMatch = this.matchTopLevelCollectionIn(e);
-      if (inMatch) {
-        const col = this.evalExpr(inMatch.collection, env);
-        const elem = this.evalExpr(inMatch.element, env);
-        if (col instanceof Set) return col.has(elem);
-        if (Array.isArray(col)) return col.includes(elem);
-        throw new Error(`集合演算の対象が集合ではありません: ${inMatch.collection}`);
-      }
-
-      const cmpOps = ['≧', '≦', '＞', '＜', '≠', '='];
-      for (const op of cmpOps) {
-        const idx = this.findTopLevelOperator(e, op);
-        if (idx !== -1) {
-          const left = this.evalExpr(e.slice(0, idx), env);
-          const right = this.evalExpr(e.slice(idx + op.length), env);
-          // 等価(=)・不等(≠)では「人の判断」自体を値として比較できるようにする
-          if (op === '=') return left === right;
-          if (op === '≠') return left !== right;
-          if (left === UNKNOWN || right === UNKNOWN) return UNKNOWN;
-          switch (op) {
-            case '≧': return left >= right;
-            case '≦': return left <= right;
-            case '＞': return left > right;
-            case '＜': return left < right;
-          }
-        }
-      }
-
-      for (const op of ['+', '-']) {
-        const idx = this.findTopLevelOperatorLast(e, op);
-        if (idx > 0) {
-          const left = this.evalExpr(e.slice(0, idx), env);
-          const right = this.evalExpr(e.slice(idx + 1), env);
-          return op === '+' ? left + right : left - right;
-        }
-      }
-
-      for (const op of ['×', '÷']) {
-        const idx = this.findTopLevelOperatorLast(e, op);
-        if (idx > 0) {
-          const left = this.evalExpr(e.slice(0, idx), env);
-          const right = this.evalExpr(e.slice(idx + 1), env);
-          if (op === '÷' && right === 0) throw new Error('0による除算が発生しました');
-          return op === '×' ? left * right : left / right;
-        }
-      }
-
-      if (e.startsWith('(') && e.endsWith(')') && this.isWrappedBySingleParen(e)) {
-        return this.evalExpr(e.slice(1, -1), env);
-      }
-
-      if (e.startsWith('{') && e.endsWith('}')) {
-        return this.evalSetOrStructLiteral(e, env);
-      }
-
-      if (e === '真') return true;
-      if (e === '偽') return false;
-      if (e === UNKNOWN) return UNKNOWN;
-      if (/^-?\d+(\.\d+)?$/.test(e)) return Number(e);
-      if (e.startsWith('"') && e.endsWith('"')) return e.slice(1, -1);
-      if (/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2})?$/.test(e)) return Date.parse(e);
-
-      const callMatch = e.match(/^([^\s(.]+)\((.*)\)$/);
-      if (callMatch && this.isWrappedBySingleParen(e.slice(callMatch[1].length))) {
-        const fnName = callMatch[1];
-        const argStr = callMatch[2].trim();
-        const args = argStr ? splitTopLevel(argStr, ',').map(a => this.evalExpr(a, env)) : [];
-        if (this.rules[fnName]) {
-          return this.callRule(fnName, args);
-        }
-        if (fnName in this.vars && typeof this.vars[fnName] === 'object' && args.length === 1) {
-          const val = this.vars[fnName][args[0]];
-          if (val === undefined) throw new Error(`未設定の添字参照です: ${fnName}(${args[0]})`);
-          return val;
-        }
-        throw new Error(`未定義の決まり・関数呼び出しです: ${fnName}`);
-      }
-
-      if (this.rules[e]) {
-        return this.callRule(e, []);
-      }
-
-      if (e.includes('.')) {
-        const parts = e.split('.');
-        let cur = this.resolveIdentifier(parts[0], env);
-        for (let i = 1; i < parts.length; i++) {
-          if (cur == null || typeof cur !== 'object') {
-            throw new Error(`プロパティ参照に失敗しました: ${e}`);
-          }
-          cur = cur[parts[i]];
-        }
-        if (cur === undefined) throw new Error(`未定義のプロパティです: ${e}`);
-        return cur;
-      }
-
-      return this.resolveIdentifier(e, env);
-    }
-
-    evalCaseExpr(body, env) {
-      const lines = body.split('\n').map(l => l.trim()).filter(Boolean);
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (line === 'その他') {
-          return this.evalExpr(lines[i + 1], env);
-        }
-        if (line.endsWith(' のとき')) {
-          const condStr = line.slice(0, -4).trim();
-          const condVal = this.evalExpr(condStr, env);
-          if (condVal === true) {
-            return this.evalExpr(lines[i + 1], env);
-          }
-          if (condVal === UNKNOWN) {
-            return UNKNOWN;
-          }
-          i++;
-        }
-      }
-      throw new Error('場合: 分岐でどの条件にも一致せず「その他」もありません');
-    }
-
-    resolveIdentifier(name, env) {
-      if (name in env) return env[name];
-      if (name in this.vars) {
-        if (this.vars[name] === undefined) throw new Error(`値が未設定の変数です: ${name}`);
-        return this.vars[name];
-      }
-      if (name in this.enumValues) return name;
-      throw new Error(`宣言されていない名前です: ${name}`);
-    }
-
-    callRule(name, args) {
-      const rule = this.rules[name];
-      if (!rule) throw new Error(`未定義の決まりです: ${name}`);
-      if (rule.params.length !== args.length) {
-        throw new Error(`決まり「${name}」の引数個数が一致しません（期待: ${rule.params.length}, 実際: ${args.length}）`);
-      }
-
-      const key = `${name}:${JSON.stringify(args, (_, v) => v instanceof Set ? [...v] : v)}`;
-      if (this.callStack.has(key)) {
-        throw new Error(`決まりの循環参照を検出しました: ${name}`);
-      }
-      if (this.cache.has(key)) {
-        return this.cache.get(key);
-      }
-
-      this.callStack.add(key);
-      try {
-        const localEnv = {};
-        rule.params.forEach((p, idx) => {
-          localEnv[p.name] = args[idx];
-        });
-
-        let result = this.evalExpr(rule.body, localEnv);
-        if (rule.exception) {
-          const excVal = this.evalExpr(rule.exception, localEnv);
-          if (excVal === true) {
-            result = false;
-          } else if (excVal === UNKNOWN && result === true) {
-            result = UNKNOWN;
-          }
-        }
-        this.cache.set(key, result);
-        return result;
-      } finally {
-        this.callStack.delete(key);
-      }
-    }
-
-    formatOutcome(val, effect) {
-      let status = String(val);
-      if (val === true) status = '成立';
-      else if (val === false) status = '不成立';
-      else if (val === UNKNOWN) status = '未確定';
-
-      if (effect) {
-        if (val === true) return `${status} [効果: ${effect}]`;
-        if (val === false) return `${status} [効果: ${effect}違反/不発生]`;
-        if (val === UNKNOWN) return `${status} [効果: ${effect}（人の判断待ち）]`;
-      }
-      return status;
-    }
-
-    runQueries() {
-      return this.queries.map(q => {
-        const rawVal = this.evalExpr(q.exprText, {});
-        let effect = null;
-        const m = q.exprText.match(/^([^\s(]+)\s*(\(|$)/);
-        if (m && this.rules[m[1]]) {
-          effect = this.rules[m[1]].effect;
-        }
-        const statusLabel = rawVal === true ? '成立' : rawVal === false ? '不成立' : rawVal === UNKNOWN ? '未確定' : String(rawVal);
-        const formatted = this.formatOutcome(rawVal, effect);
-        const passed = q.expected ? (statusLabel === q.expected || formatted === q.expected) : null;
-        return {
-          lineNo: q.lineNo,
-          exprText: q.exprText,
-          rawVal,
-          statusLabel,
-          formatted,
-          effect,
-          expected: q.expected,
-          passed
-        };
-      });
-    }
-
-    isWrappedBySingleParen(s) {
-      if (!s.startsWith('(') || !s.endsWith(')')) return false;
-      let depth = 0, inStr = false;
-      for (let i = 0; i < s.length; i++) {
-        if (s[i] === '"') inStr = !inStr;
-        if (!inStr) {
-          if (s[i] === '(') depth++;
-          if (s[i] === ')') depth--;
-          if (depth === 0 && i < s.length - 1) return false;
-        }
-      }
-      return depth === 0;
-    }
-
-    findTopLevelOperator(s, op) {
-      let depthP = 0, depthB = 0, inStr = false;
-      for (let i = 0; i <= s.length - op.length; i++) {
-        const ch = s[i];
-        if (ch === '"') inStr = !inStr;
-        if (!inStr) {
-          if (ch === '(') depthP++;
-          else if (ch === ')') depthP--;
-          else if (ch === '{') depthB++;
-          else if (ch === '}') depthB--;
-          if (depthP === 0 && depthB === 0 && s.slice(i, i + op.length) === op) {
-            return i;
-          }
-        }
-      }
-      return -1;
-    }
-
-    findTopLevelOperatorLast(s, op) {
-      let depthP = 0, depthB = 0, inStr = false, found = -1;
-      for (let i = 0; i <= s.length - op.length; i++) {
-        const ch = s[i];
-        if (ch === '"') inStr = !inStr;
-        if (!inStr) {
-          if (ch === '(') depthP++;
-          else if (ch === ')') depthP--;
-          else if (ch === '{') depthB++;
-          else if (ch === '}') depthB--;
-          if (depthP === 0 && depthB === 0 && s.slice(i, i + op.length) === op) {
-            found = i;
-          }
-        }
-      }
-      return found;
-    }
-
-    matchTopLevelCollectionIn(s) {
-      const idxNi = this.findTopLevelOperator(s, ' に ');
-      if (idxNi === -1) return null;
-      const rest = s.slice(idxNi + 3);
-      const idxGa = this.findTopLevelOperator(rest, ' が含まれる');
-      if (idxGa === -1 || idxGa + 6 !== rest.length) return null;
-      return {
-        collection: s.slice(0, idxNi).trim(),
-        element: rest.slice(0, idxGa).trim()
-      };
-    }
-  }
-
-  function evaluateJobungo(code) {
-    const interpreter = new Interpreter();
-    interpreter.parseProgram(code);
-    const results = interpreter.runQueries();
-    return { interpreter, results };
-  }
-
-  return { Interpreter, evaluateJobungo, UNKNOWN };
-}));
+問い検証 検証1 = {
+  対象決まり: 事例_一時停止義務,
+  期待判定: 成立
+}
+問い 問い検証が合格する(検証1) => 成立
