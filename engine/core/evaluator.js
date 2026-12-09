@@ -27,7 +27,7 @@
       .replace(/＜＝|<=/g, '≦')
       .replace(/！＝|!=/g, '≠')
       .replace(/＝＝|==/g, '=')
-      .replace(/>/g, '＞').replace(/</g, '＜');
+      .replace(/(?<!=)>/g, '＞').replace(/</g, '＜');
   }
 
   function logicAnd(a, b) {
