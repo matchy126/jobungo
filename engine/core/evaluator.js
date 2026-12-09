@@ -363,14 +363,15 @@
         if (idx !== -1) {
           const left = this.evalExpr(e.slice(0, idx), env);
           const right = this.evalExpr(e.slice(idx + op.length), env);
+          // 等価(=)・不等(≠)では「人の判断」自体を値として比較できるようにする
+          if (op === '=') return left === right;
+          if (op === '≠') return left !== right;
           if (left === UNKNOWN || right === UNKNOWN) return UNKNOWN;
           switch (op) {
             case '≧': return left >= right;
             case '≦': return left <= right;
             case '＞': return left > right;
             case '＜': return left < right;
-            case '=': return left === right;
-            case '≠': return left !== right;
           }
         }
       }
