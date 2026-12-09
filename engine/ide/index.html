@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>条文語 (Jobungo) v1.0 IDE</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --ng: #ef4444;
+      --unk: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 18px;
+      background: #020617;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { font-weight: 700; font-size: 1.05rem; color: var(--accent); }
+    .controls { display: flex; gap: 8px; align-items: center; }
+    select, button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button.primary {
+      background: #0284c7;
+      border-color: #0369a1;
+      font-weight: 600;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      flex: 1;
+      min-height: 0;
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      min-height: 0;
+    }
+    .pane-header {
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      background: rgba(15, 23, 42, 0.8);
+      border-bottom: 1px solid var(--border);
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      background: var(--bg);
+      color: #e2e8f0;
+      border: none;
+      padding: 14px;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 13.5px;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+    }
+    .output {
+      flex: 1;
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+    .card.ok { border-left-color: var(--ok); }
+    .card.ng { border-left-color: var(--ng); }
+    .card.unk { border-left-color: var(--unk); }
+    .card-title { font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+    .card-res { font-size: 1rem; font-weight: 700; }
+    .error-box {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid var(--ng);
+      color: #fca5a5;
+      padding: 12px;
+      border-radius: 6px;
+      font-family: monospace;
+      white-space: pre-wrap;
+    }
+    @media (max-width: 800px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">条文語 (Jobungo) v1.0 エディタ</div>
+    <div class="controls">
+      <select id="sampleSelect">
+        <option value="traffic">サンプル1: 道路交通法（運転資格・飲酒・速度・横断歩道）</option>
+        <option value="civil">サンプル2: 民法（成年年齢・未成年者契約の取消し）</option>
+        <option value="logic">サンプル3: 3値論理チュートリアル（人の判断）</option>
+      </select>
+      <button class="primary" id="runBtn">評価を実行 (Ctrl+Enter)</button>
+    </div>
+  </header>
+  <main>
+    <section class="pane">
+      <div class="pane-header">条文語ソースコード (.jb)</div>
+      <textarea id="editor" spellcheck="false"></textarea>
+    </section>
+    <section class="pane" style="border-right:none;">
+      <div class="pane-header">評価結果（問い・法的効果・3値論理判定）</div>
+      <div class="output" id="output"></div>
+    </section>
+  </main>
+
+  <script src="../core/evaluator.js"></script>
+  <script>
+    const SAMPLES = {
+      traffic: `# @law_id: 335AC0000000105
+# @law_name: 道路交通法
+種類 車両区分 = 自動車 | 原動機付自転車 | 軽車両
+種類 自動車種別 = 大型自動車 | 中型自動車 | 普通自動車
+
+構造 免許証 {
+  有効: 真偽,
+  許可区分: 集合<自動車種別>,
+  有効期限: 日時
+}
+
+構造 運転者 {
+  氏名: 文字列,
+  免許: 免許証,
+  呼気アルコール濃度: 数,
+  飲酒状態: 真偽
+}
+
+構造 車両 {
+  区分: 車両区分,
+  自動車詳細: 自動車種別,
+  現在速度: 数
+}
+
+構造 道路状況 {
+  標識最高速度: 数,
+  横断歩道接近中: 真偽,
+  歩行者横断中または横断しようとしている: 真偽,
+  歩行者不在が明らか: 真偽
+}
+
+決まり 運転資格がある(p: 運転者, v: 車両, 現在: 日時) とは、
+  p.免許.有効 かつ 現在 ≦ p.免許.有効期限 かつ
+  場合:
+    v.区分 = 自動車 のとき
+      p.免許.許可区分 に v.自動車詳細 が含まれる
+    その他
+      真
+
+決まり 運転してよい_飲酒関係(p: 運転者) とは、
+  否定 (p.呼気アルコール濃度 ≧ 0.15 または (p.飲酒状態 かつ 人の判断))
+  効果 禁止
+
+決まり 最高速度を遵守している(v: 車両, r: 道路状況) とは、
+  v.現在速度 ≦ r.標識最高速度
+  効果 義務
+
+決まり 横断歩道手前で一時停止しなければならない(v: 車両, r: 道路状況) とは、
+  r.横断歩道接近中 かつ r.歩行者横断中または横断しようとしている
+  ただし r.歩行者不在が明らか
+  効果 義務
+
+日時 発生時刻 = 2026-12-10T10:30:00
+免許証 太郎免許 = { 有効: 真, 許可区分: { 普通自動車 }, 有効期限: 2028-05-01T23:59:59 }
+運転者 太郎 = { 氏名: "山田太郎", 免許: 太郎免許, 呼気アルコール濃度: 0.08, 飲酒状態: 真 }
+車両 自家用車 = { 区分: 自動車, 自動車詳細: 普通自動車, 現在速度: 55 }
+道路状況 現場状況 = { 標識最高速度: 40, 横断歩道接近中: 真, 歩行者横断中または横断しようとしている: 真, 歩行者不在が明らか: 偽 }
+
+問い 運転資格がある(太郎, 自家用車, 発生時刻)
+問い 運転してよい_飲酒関係(太郎)
+問い 最高速度を遵守している(自家用車, 現場状況)
+問い 横断歩道手前で一時停止しなければならない(自家用車, 現場状況)`,
+
+      civil: `# @law_id: 129AC0000000089
+# @law_name: 民法（第4条・第5条・第21条）
+構造 人 {
+  氏名: 文字列,
+  年齢: 数,
+  法定代理人の同意: 真偽,
+  詐術を用いた: 真偽
+}
+
+決まり 成年である(p: 人) とは、
+  p.年齢 ≧ 18
+
+決まり 契約を取り消せる(p: 人) とは、
+  否定 成年である(p) かつ 否定 p.法定代理人の同意
+  ただし p.詐術を用いた
+  効果 権能
+
+人 買主A = { 氏名: "佐藤花子", 年齢: 17, 法定代理人の同意: 偽, 詐術を用いた: 人の判断 }
+
+問い 成年である(買主A)
+問い 契約を取り消せる(買主A)`,
+
+      logic: `# 3値論理（真・偽・人の判断）の動作確認
+真偽 形式的要件 = 真
+真偽 裁量的要件 = 人の判断
+真偽 絶対的欠格 = 偽
+
+問い 形式的要件 かつ 裁量的要件
+問い 絶対的欠格 かつ 裁量的要件
+問い 形式的要件 または 裁量的要件
+問い 否定 裁量的要件`
+    };
+
+    const editor = document.getElementById('editor');
+    const output = document.getElementById('output');
+    const select = document.getElementById('sampleSelect');
+
+    function run() {
+      output.innerHTML = '';
+      try {
+        const { results } = window.JobungoEngine.evaluateJobungo(editor.value);
+        if (results.length === 0) {
+          output.innerHTML = '<div class="card"><div class="card-title">情報</div>「問い」文がありません。</div>';
+          return;
+        }
+        for (const r of results) {
+          const cls = r.rawVal === true ? 'ok' : r.rawVal === false ? 'ng' : 'unk';
+          const card = document.createElement('div');
+          card.className = `card ${cls}`;
+          card.innerHTML = `<div class="card-title">行 ${r.lineNo}: ${r.exprText}</div><div class="card-res">${r.formatted}</div>`;
+          output.appendChild(card);
+        }
+      } catch (e) {
+        const err = document.createElement('div');
+        err.className = 'error-box';
+        err.textContent = e.message;
+        output.appendChild(err);
+      }
+    }
+
+    select.addEventListener('change', () => {
+      editor.value = SAMPLES[select.value];
+      run();
+    });
+    document.getElementById('runBtn').addEventListener('click', run);
+    editor.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') run();
+    });
+
+    editor.value = SAMPLES.traffic;
+    run();
+  </script>
+</body>
+</html>
